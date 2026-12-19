@@ -24,7 +24,7 @@ bugs they reported. Untested parts are marked **untested** where they are descri
 | Windows build | `dist\KMSE-Windows-<version>.exe` (`KMSE-Windows-1.0.exe`) from `build.ps1` (size and SHA-256 printed by the script) |
 | macOS build | `dist/KMSE.app` from `build-macos.sh` (Universal 2); built and run on an Apple M5 Mac, macOS 27.0.1, 2026-11-08 ([macOS audit](audits/MACOS_PORT_AUDIT.md)). *Corrected 2026-11-08:* until then this row said the Linux and macOS builds were not built or run |
 | Linux build | `build.sh`, or `build-linux.sh` for `dist/KMSE-Linux-<version>-x86_64.AppImage` (`KMSE-Linux-1.0-x86_64.AppImage`); tested on GitHub's Ubuntu runner; built with the tests on Ubuntu 20.04 in WSL (needs glibc 2.30), and the AppImage opened its window under WSLg (Ubuntu 26.04 and 20.04 in WSL, 2026-11-09) and was not used further; **not run on a Linux desktop**. *Corrected 2026-11-09:* until then this row said the Linux build was not built or run, though the GitHub workflow had built and tested it on every push |
-| Fonts | the KMRP Original HD fonts (KMRP's [fonts/](https://github.com/RayesDiyab/KMRP-KOTOR-Modern-Restoration-Patch/blob/master/fonts/README.md), SIL OFL 1.1, [licence](../fonts/OFL.txt)): Menu, MenuMedium, MenuSmallB and Descriptions, committed in `fonts/` and embedded at build time ([build.rs](../build.rs)). *Corrected 2026-10-22:* until then they were the traced OTFs from `tools/build_hd_original_otf.py`, made from the game's atlases and never committed |
+| Fonts | the KMRP Original HD fonts (KMRP's [fonts/](https://github.com/RayesDiyab/KMRP-KOTOR-Modern-Restoration-Patch/blob/master/fonts/README.md), SIL OFL 1.1, [licence](../fonts/OFL.txt)): Menu, MenuMedium, MenuSmallB and Descriptions, committed in `fonts/` and embedded at build time ([build.rs](../build.rs)). They hold 148 code points between them and no Cyrillic letter, so the window draws Cyrillic in a font of the system's (the software renderer's fallback), which is a different face from the game's. *Corrected 2026-10-22:* until then they were the traced OTFs from `tools/build_hd_original_otf.py`, made from the game's atlases and never committed |
 | KotOR 1 tested | Steam, `swkotor`, with KMRP and K1CP 1.10.0; and a KOTOR Patch Manager test copy of the game in KMRP's build folder |
 | KotOR 2 tested | Steam, German release, TSLRCM 1.8.6, saves in `cloudsaves\<account>` |
 
@@ -129,7 +129,7 @@ modded game shows its mods.
 
 | Screen | Value | File and field | Rule |
 | --- | --- | --- | --- |
-| Character | Name (player) | `FirstName` and `Mod_FirstName` (the text, StrRef -1); `LastName`, `Mod_LastName` cleared; KotOR 2 also `PT_PCNAME` and savenfo `PCNAME` | Windows-1252; other characters become `?` |
+| Character | Name (player) | `FirstName` and `Mod_FirstName` (the text, StrRef -1); `LastName`, `Mod_LastName` cleared; KotOR 2 also `PT_PCNAME` and savenfo `PCNAME` | the code page of the game's own release (Windows-1252 for the Western ones, Windows-1251 for the Russian ones); other characters become `?` |
 | Character | Experience | `Experience` | at least 0; buttons set the next level's or the highest level's XP from `exptable.2da` |
 | Character | Alignment | `GoodEvil` | 0 to 100 |
 | Character | Attributes | `Str` `Dex` `Con` `Int` `Wis` `Cha` | 1 to 100 |
@@ -184,6 +184,44 @@ Measured: every KotOR and KotOR 2 area read has `LoadScreenID` 0 (`LOAD_DEFAULT`
 (`load_end_m01aa`, `load_203TEL`). Checked by `tests/save_picture.rs` on copies of real saves
 of both games, and by looking at the pictures made for `end_m01aa` and `203tel`. Not yet
 seen on the game's Load screen.
+
+**The text of the Russian releases** (2026-12-20, the maintainer). The games keep their text
+in the code page of their own release: Windows-1252 for the Western ones, Windows-1251 for
+the Russian ones ([format, 1.4 and 1.5](save-editor-format.md)). The editor reads and
+writes the code page of the release it is given: the game's own text (its string table and
+the tables beside it) in the page the game was found to be in, and the save's own text in
+the page the save was found to be in.
+
+| Text | How its code page is told | What the editor does with it |
+| --- | --- | --- |
+| The game's dialogue (`dialog.tlk`) | read as Windows-1251, a quarter of its words are Russian words | read in Windows-1251 |
+| The game's tables (2DA) | the page of the game they belong to | read in that page |
+| A save's own text (its names) | read as Windows-1251, the Cyrillic letters outnumber the Latin ones | read in Windows-1251 |
+| A save's own text, too small to tell | the page of the game beside it | read in that page |
+
+The Western releases' text read as Windows-1251 gives words that are not Russian words, so
+it is not mistaken for Russian. A name or two in a save cannot be told from an accented
+Western name by its words alone, so the save's own names are read by their letters and not
+by their words.
+
+Until 2026-12-20 every text was read as Windows-1252, so the Russian release's dialogue and
+a Russian save's names were shown as Latin gibberish, and a Cyrillic name typed into the
+editor was written as question marks, the code page the editor wrote in having no Cyrillic
+letters.
+
+The code page can be set by hand, for a release the editor cannot tell: in the editor's
+settings file, `textlanguage=1` for Windows-1252 and `textlanguage=2` for Windows-1251.
+
+Checked: the code page tables, the detection of both kinds of text and the round trip of a
+Cyrillic name through a GFF file, in `src/text.rs` and `tests/cyrillic.rs`. The letters the
+code page cannot hold are still written as `?`, as the game would draw them. The window
+draws Cyrillic in a font of the system's: the four KMRP Original HD fonts hold 148 code
+points between them and none of them is Cyrillic, and the software renderer falls back to
+the system's font for a character the font asked for has not got (measured by rendering
+"Привет" in the game's own font and counting the pixels drawn: 1,689 white pixels, the
+letterforms of a Cyrillic `П` and `р`). **Not checked:** a Russian release of the game was
+not on the machine that wrote this, so no Russian `dialog.tlk` was read and no Russian text
+was loaded in the game.
 
 ## 3a. What KSE edits, and where it is here
 
@@ -866,7 +904,7 @@ From KSE's issue tracker and the forums ([sources](save-editor-format.md#6-save-
 | Original Xbox saves are read only | the Xbox checks a signature on each save; re-signing needs the console's and the title's keys, and no verified procedure for KotOR was found. The maintainer chose (2026-10-22) to re-sign with keys read from the player's own files; **not built**: there is no Xbox save or game here to test it with |
 | Nintendo Switch saves | open if they are plain PC-format folders; a compressed wrapper, if the Switch uses one, is not documented and not handled |
 | Global variable list shows 200 rows at a time | drawing every row of 1,185 slowed the tab by over a second; typing part of a name narrows it |
-| Names typed into the game | Windows-1252 only, as the Western releases store them |
+| Names typed into the game | the code page of the game's own release holds them: Windows-1252 for the Western releases, Windows-1251 for the Russian ones. A letter the code page has not got is written as `?`, as the game would draw it |
 | Two classes | the engine knows two |
 | A quest stage's way | a save does not record how a stage was reached. `one_way` takes one way per stage, the one that suits the side played, the first listed on a tie. It can differ from what a player chose |
 | Go Back and story values with no end value | a value a kept chapter also writes, with no known end value, stays as it is, and the report names it |

@@ -281,6 +281,29 @@ impl Save {
         Ok(save)
     }
 
+    /// The code page the save's own text is in, as the text it holds was found to be:
+    /// Windows-1251 for a save of the Russian releases, Windows-1252 for the Western ones,
+    /// and `None` when the save holds too little text to tell (a save of a game the
+    /// editor has no files of, with a name the player never changed).
+    pub fn code_page(&self) -> Option<crate::text::CodePage> {
+        let mut bytes = Vec::new();
+        crate::formats::gff::text_bytes(&self.nfo.root, &mut bytes);
+        crate::formats::gff::text_bytes(&self.party.root, &mut bytes);
+        if let Some(g) = &self.globals {
+            crate::formats::gff::text_bytes(&g.root, &mut bytes);
+        }
+        for (_, _, g) in &self.loaded {
+            crate::formats::gff::text_bytes(&g.root, &mut bytes);
+        }
+        if let Some((_, g)) = &self.git {
+            crate::formats::gff::text_bytes(&g.root, &mut bytes);
+        }
+        if let Some(g) = &self.ifo {
+            crate::formats::gff::text_bytes(&g.root, &mut bytes);
+        }
+        crate::text::detect(&bytes)
+    }
+
     fn load_module(&mut self) {
         let Some(r) = self.archive.find(&self.module_name, RES_TYPE_SAV) else { return };
         let Ok(module) = Erf::read(&r.data) else { return };

@@ -6,6 +6,7 @@ use crate::formats::erf::{ErfIndex, RES_TYPE_2DA};
 use crate::formats::gff::{Gff, LocString};
 use crate::formats::tables::{find_case_insensitive, Key, Tlk, TwoDa};
 use crate::games::Game;
+use crate::text::CodePage;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,8 @@ pub struct GameData {
     pub root: PathBuf,
     key: Option<Key>,
     tlk: Option<Tlk>,
+    /// The code page the game's own text is in: Windows-1251 for the Russian releases.
+    code_page: CodePage,
     overrides: HashMap<String, PathBuf>,
     tables: Mutex<HashMap<String, Arc<TwoDa>>>,
     gui_textures: Mutex<Option<Arc<ErfIndex>>>,
@@ -70,11 +73,19 @@ impl GameData {
                 collect_overrides(&dir, true, &mut overrides);
             }
         }
+        let tlk = crate::games::tlk_path(root).and_then(|p| Tlk::open(&p));
+        // the code page the game's own text is in, told by the text itself: the Russian
+        // releases keep their dialogue in Windows-1251, the Western ones in Windows-1252.
+        let code_page = tlk
+            .as_ref()
+            .and_then(|t| crate::text::detect(&t.sample(400)))
+            .unwrap_or(CodePage::Western);
         GameData {
             game,
             root: root.to_path_buf(),
             key: Key::open(root),
-            tlk: crate::games::tlk_path(root).and_then(|p| Tlk::open(&p)),
+            tlk,
+            code_page,
             overrides,
             tables: Mutex::new(HashMap::new()),
             gui_textures: Mutex::new(None),
@@ -90,10 +101,22 @@ impl GameData {
             root: PathBuf::new(),
             key: None,
             tlk: None,
+            code_page: CodePage::Western,
             overrides: HashMap::new(),
             tables: Mutex::new(HashMap::new()),
             gui_textures: Mutex::new(None),
         }
+    }
+
+    /// The code page the game's own text is read with: the one the player chose in
+    /// Settings, else the one the game's own text was found to be in.
+    pub fn text_page(&self) -> CodePage {
+        crate::text::forced().unwrap_or(self.code_page)
+    }
+
+    /// The code page the game's own text is in, as its own text was found to be.
+    pub fn code_page(&self) -> CodePage {
+        self.code_page
     }
 
     pub fn is_usable(&self) -> bool {
@@ -132,7 +155,7 @@ impl GameData {
         }
         let table = self
             .resource(name, "2da", RES_TYPE_2DA)
-            .and_then(|d| TwoDa::read(&d).ok())
+            .and_then(|d| TwoDa::read(&d, self.text_page()).ok())
             .unwrap_or_default();
         let table = Arc::new(table);
         tables.insert(name.to_string(), table.clone());
@@ -167,7 +190,13 @@ impl GameData {
         if strref == u32::MAX {
             return None;
         }
-        self.tlk.as_ref()?.get(strref).map(|t| crate::text::strip_codes(&t))
+        let bytes = self.tlk.as_ref()?.bytes(strref)?;
+        let text = crate::text::decode_with(bytes, self.text_page());
+        if text.is_empty() {
+            None
+        } else {
+            Some(crate::text::strip_codes(&text))
+        }
     }
 
     /// A localized string as the game shows it: its own text if it has any, else the

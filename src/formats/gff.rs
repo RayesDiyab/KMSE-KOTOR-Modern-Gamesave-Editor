@@ -211,6 +211,20 @@ pub struct Gff {
     pub root: Struct,
 }
 
+/// Every text of a file, as the bytes it holds: to tell whether the text is Russian.
+/// The names of things (ResRef) are left out: they are the game's own, in Latin letters.
+pub fn text_bytes<'a>(root: &'a Struct, out: &mut Vec<&'a [u8]>) {
+    for (_, value) in &root.fields {
+        match value {
+            Value::String(b) => out.push(b),
+            Value::LocString(l) => out.extend(l.strings.iter().map(|(_, t)| t.as_slice())),
+            Value::Struct(s) => text_bytes(s, out),
+            Value::List(items) => items.iter().for_each(|item| text_bytes(item, out)),
+            _ => {}
+        }
+    }
+}
+
 struct Reader<'a> {
     data: &'a [u8],
     struct_offset: usize,

@@ -6,6 +6,31 @@ CHANGELOG.
 
 ## [Unreleased]
 
+- **Cyrillic text is read and written in the code page of the Russian releases** (2026-12-20,
+  the maintainer). The games keep their text in the code page of their own release:
+  Windows-1252 for the Western ones, Windows-1251 for the Russian ones. Until now every
+  text was read as Windows-1252, so the Russian release's own dialogue and a Russian save's
+  names were shown as Latin gibberish ("Ïðèâåò" for "Привет"), and a Cyrillic name
+  typed into the editor was written as question marks, because the code page the editor
+  wrote in had no Cyrillic letters.
+  - The game's own text (its string table and the tables beside it) is read in the code page
+    the game was found to be in, and the save's own text in the code page the save was
+    found to be in. A game or a save is found to be Russian in one of two ways: the game's
+    dialogue, read as Windows-1251, holds Russian words; or the names of a save, read as
+    Windows-1251, hold more Cyrillic letters than Latin ones. The Western releases' text
+    read as Windows-1251 gives words that are not Russian words, so it is not mistaken for
+    Russian.
+  - The code page can be set by hand for a release the editor cannot tell: in the editor's
+    settings file, `textlanguage=1` for Windows-1252 and `textlanguage=2` for Windows-1251.
+  - **Checked:** the code page tables, the detection and the round trip of a Cyrillic name
+    through a GFF file, in `src/text.rs` and `tests/cyrillic.rs`; that the letters the code
+    page cannot hold are still written as `?`, as the game would draw them; that the
+    software renderer draws Cyrillic in a font of the system's, the game's own fonts
+    having no Cyrillic letters (the four KMRP Original HD fonts hold 148 code points
+    between them, none of them Cyrillic). **Not checked:** a Russian release of the game
+    was not on the machine that built this, so nothing was read from one, and no Cyrillic
+    was loaded in the game.
+
 ## [1.0.0] - 2026-11-13
 
 The first release: `KMSE-Windows-1.0.exe`, `KMSE-macOS-1.0.dmg` and
