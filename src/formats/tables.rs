@@ -150,10 +150,11 @@ pub struct TwoDa {
 }
 
 impl TwoDa {
-    pub fn read(data: &[u8]) -> Result<TwoDa, GffError> {
+    /// The table, read in the code page the game's own text is in.
+    pub fn read(data: &[u8], page: crate::text::CodePage) -> Result<TwoDa, GffError> {
         let bad = || GffError("not a 2DA V2.b table".into());
         if data.starts_with(b"2DA V2.0") || data.starts_with(b"2DA\tV2.0") {
-            return Ok(TwoDa::read_text(data));
+            return Ok(TwoDa::read_text(data, page));
         }
         if data.get(0..9) != Some(b"2DA V2.b\n") {
             return Err(bad());
@@ -182,7 +183,7 @@ impl TwoDa {
                 let start = blob + off;
                 let s = data.get(start..).ok_or_else(bad)?;
                 let end = s.iter().position(|&b| b == 0).unwrap_or(s.len());
-                row.push(crate::text::decode(&s[..end]));
+                row.push(crate::text::decode_with(&s[..end], page));
             }
             rows.push(row);
         }
@@ -192,8 +193,8 @@ impl TwoDa {
     /// The text form mods put in Override: a version line, an optional DEFAULT line,
     /// the column names, then one row per line led by its row label. Cells are split
     /// on whitespace; a quoted cell may hold spaces.
-    fn read_text(data: &[u8]) -> TwoDa {
-        let text = crate::text::decode_all(data);
+    fn read_text(data: &[u8], page: crate::text::CodePage) -> TwoDa {
+        let text = crate::text::decode_all_with(data, page);
         let split = |line: &str| -> Vec<String> {
             let mut cells = Vec::new();
             let mut chars = line.chars().peekable();
@@ -275,7 +276,8 @@ impl Tlk {
         Some(Tlk { data, count, entries })
     }
 
-    pub fn get(&self, strref: u32) -> Option<String> {
+    /// The bytes of a string of the table: the text itself, as the game wrote it.
+    pub fn bytes(&self, strref: u32) -> Option<&[u8]> {
         let i = strref as usize;
         if i >= self.count {
             return None;
@@ -284,11 +286,24 @@ impl Tlk {
         let offset = u32_at(&self.data, at + 28)? as usize;
         let size = u32_at(&self.data, at + 32)? as usize;
         let start = self.entries + offset;
-        let text = crate::text::decode(self.data.get(start..start + size)?);
-        if text.is_empty() {
-            None
-        } else {
-            Some(text)
+        self.data.get(start..start + size)
+    }
+
+    /// The strings of the table, spread over it, as the bytes they hold: to tell whether
+    /// the table is Russian.
+    pub fn sample(&self, wanted: usize) -> Vec<&[u8]> {
+        let mut out = Vec::new();
+        if self.count == 0 || wanted == 0 {
+            return out;
         }
+        let step = (self.count / wanted).max(1);
+        for i in (0..self.count).step_by(step) {
+            if let Some(bytes) = self.bytes(i as u32) {
+                if !bytes.is_empty() {
+                    out.push(bytes);
+                }
+            }
+        }
+        out
     }
 }

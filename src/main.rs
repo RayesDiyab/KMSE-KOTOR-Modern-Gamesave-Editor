@@ -20,6 +20,7 @@ use kse_core::games::{self, Game, Install, SaveFolder, SaveKind};
 use kse_core::globals::{self, Global, GlobalValue, Kind};
 use kse_core::save::{self, Save, Summary, Who};
 use kse_core::story_preview::{self, Plan as StoryPlan, Prepared as PreparedStory};
+use kse_core::text::{self, CodePage};
 use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -149,6 +150,9 @@ struct Settings {
     light: bool,
     /// 0 Small, 1 Medium (the default since 2026-10-22), 2 Large.
     text_size: i32,
+    /// The code page the game's text is read in: 0 the one the editor tells by the text
+    /// itself, 1 Windows-1252 (the Western releases), 2 Windows-1251 (the Russian ones).
+    text_language: i32,
     /// The settings file is there but could not be read (locked, a disk error): then it is
     /// never written over at exit, which would have put the defaults in place of the player's
     /// added folders and game folders (2026-11-07 audit).
@@ -161,6 +165,16 @@ struct Settings {
 impl Settings {
     fn path() -> PathBuf {
         games::data_dir().join("settings.txt")
+    }
+
+    /// The code page the player chose in Settings, when they chose one: the editor tells
+    /// the games and the saves apart by their own text otherwise.
+    fn text_page(&self) -> Option<CodePage> {
+        match self.text_language {
+            1 => Some(CodePage::Western),
+            2 => Some(CodePage::Russian),
+            _ => None,
+        }
     }
 
     fn load() -> Settings {
@@ -186,6 +200,8 @@ impl Settings {
                     s.quiet.push(PathBuf::from(p));
                 } else if let Some(n) = line.strip_prefix("textsize=") {
                     s.text_size = n.parse::<i32>().unwrap_or(1).clamp(0, 2);
+                } else if let Some(n) = line.strip_prefix("textlanguage=") {
+                    s.text_language = n.parse::<i32>().unwrap_or(0).clamp(0, 2);
                 }
             }
         }
@@ -205,6 +221,7 @@ impl Settings {
         text.push_str(if self.k2 { "game=k2\n" } else { "game=k1\n" });
         text.push_str(if self.light { "theme=light\n" } else { "theme=dark\n" });
         text.push_str(&format!("textsize={}\n", self.text_size));
+        text.push_str(&format!("textlanguage={}\n", self.text_language));
         for q in &self.quiet {
             text.push_str(&format!("quiet={}\n", q.display()));
         }
@@ -217,6 +234,24 @@ impl Settings {
         if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, Self::path()).is_err() {
             let _ = std::fs::remove_file(&tmp);
         }
+    }
+}
+
+/// The code page the text on screen is read in: the one the player chose in Settings,
+/// else the one the game's own text or the save's own text was found to be in. The
+/// Russian releases keep their text in Windows-1251, the Western ones in Windows-1252.
+fn text_page(st: &State, save: Option<&Save>) -> CodePage {
+    if let Some(page) = text::forced() {
+        return page;
+    }
+    let game_russian = st.current().map_or(false, |g| g.data.code_page() == CodePage::Russian);
+    let save_russian = save
+        .filter(|s| s.game == st.game)
+        .map_or(false, |s| s.code_page() == Some(CodePage::Russian));
+    if game_russian || save_russian {
+        CodePage::Russian
+    } else {
+        CodePage::Western
     }
 }
 
@@ -628,6 +663,8 @@ fn fill_saves(ui: &AppWindow, st: &mut State) {
     app.set_has_k2(has(Game::K2));
     app.set_showing_k2(st.game == Game::K2);
     st.ensure_game(st.game);
+    // the text of the game on screen is read in the code page it was written in
+    text::set_code_page(text_page(st, st.save.as_ref()));
     preload_art(st);
     fill_settings(ui, st);
 
@@ -903,6 +940,8 @@ fn open_selected(ui: &AppWindow, st: &mut State) {
         (Ok(sv), Ok(orig)) => {
             st.read_only = read_only_reason(&folder.path).is_some() || sv.module_problem().is_some();
             st.save = Some(sv);
+            // the text of this save is read in the code page it was written in
+            text::set_code_page(text_page(st, st.save.as_ref()));
             // backed up as it is on disk now, on opening (2026-11-07, the maintainer); saving
             // checks this backup, read only, and makes a new one if it is not good
             let backups = backups_of(st);
@@ -4490,6 +4529,8 @@ fn main() {
         });
     }
     let settings = Settings::load();
+    // the code page the player chose in Settings, when they chose one
+    text::set_forced(settings.text_page());
     let installs = installs_for(&settings);
     let k2_only = installs.iter().all(|i| i.game == Game::K2) && !installs.is_empty();
     let k1_only = installs.iter().all(|i| i.game == Game::K1) && !installs.is_empty();

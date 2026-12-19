@@ -124,7 +124,7 @@ Struct index 0 is always the root.
 | 7 | INT64 | field data | i64 |
 | 8 | FLOAT | inline | f32 |
 | 9 | DOUBLE | field data | f64 |
-| 10 | CExoString | field data | u32 length, then bytes (no NUL). Windows-1252 for English data [file]. |
+| 10 | CExoString | field data | u32 length, then bytes (no NUL). Windows-1252 for the Western releases' data, Windows-1251 for the Russian ones [file]. |
 | 11 | ResRef | field data | u8 length (0..16), then bytes. |
 | 12 | CExoLocString | field data | see below |
 | 13 | VOID | field data | u32 length, then raw bytes |
@@ -331,7 +331,8 @@ String data entry (40 bytes): `u32 Flags` (1 text present, 2 sound present, 4
 sound length present; 7 typical), `char[16] SoundResRef`, `u32 VolumeVariance`,
 `u32 PitchVariance`, `u32 OffsetToString` (relative to StringEntriesOffset),
 `u32 StringSize`, `f32 SoundLength`. Strings are Windows-1252 for English
-(other languages use their code page [doc]). StrRef 0 is "Bad StrRef" [game].
+(other languages use their code page [doc]: the Russian releases use Windows-1251).
+StrRef 0 is "Bad StrRef" [game].
 
 ### 1.6 Screen.tga (save thumbnail) [file]
 
@@ -1044,7 +1045,7 @@ the editor and loaded in the game:
 | Reordering Cat lists | Values are positional. | Edit values in place. |
 | Duplicate or reused ObjectIds | Object lookups go by id. | Allocate new ids above Mod_NextObjId0 and bump it. |
 | Effects left by removed items | Item bonuses live in EffectList with CreatorId = item ObjectId. | When removing an equipped item, also remove effects whose CreatorId is that item, as the engine does. **Settled 2026-11-02** [RE, both games]: a creature's load equips each item and applies its properties anew, and the effect list's load drops entries with `SkipOnLoad` 1 or `SubType & 7` = 3, the kind every item effect in seven saves has (SubType 3, SkipOnLoad 0). So an item's bonuses come from the item at load, a stored one is never used, and the editor writes none. KotOR 2 applies nothing for slots 0x40000 and 0x80000, the second weapon set. |
-| Text encoding | Names are Windows-1252 (English). | Encode to the TLK language code page; reject characters outside it. |
+| Text encoding | Names are in the code page of the release they were written in: Windows-1252 for the Western releases, Windows-1251 for the Russian ones. | Encode to the code page of the release; a character it has not got is written as `?`, as the game would draw it. |
 | Steam Cloud overwriting the edit | Cloud copy newer. | Close the game and Steam sync before editing; tell the user. |
 
 ---
